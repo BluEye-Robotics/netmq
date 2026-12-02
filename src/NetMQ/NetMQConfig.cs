@@ -72,15 +72,21 @@ namespace NetMQ
         /// and it fails a <see cref="NetMQPoller"/> still running on the context with an unhandled
         /// <see cref="TerminatingException"/>.
         /// <para />
-        /// The abandoned context keeps its threads and the sockets still open on it until the process exits, so
-        /// this is a last resort and not a substitute for <see cref="Cleanup"/>.
+        /// The abandoned context keeps its I/O threads and the sockets still open on it until the process exits,
+        /// so this is a last resort and not a substitute for <see cref="Cleanup"/>. Its reaper thread is stopped,
+        /// since it would otherwise spin on its dead signalling socket; a socket closed on the abandoned context
+        /// afterwards is therefore never reaped.
         /// </remarks>
         public static void AbandonContext()
         {
+            Ctx? ctx;
             lock (s_sync)
             {
+                ctx = s_ctx;
                 s_ctx = null;
             }
+
+            ctx?.Abandon();
         }
 
         /// <summary>

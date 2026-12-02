@@ -227,6 +227,24 @@ namespace NetMQ.Core
             m_termMailbox.Close();
         }
 
+        /// <summary>
+        /// Stop what would keep running to no purpose on a context that is left behind without
+        /// being terminated.
+        /// </summary>
+        /// <remarks>
+        /// The reaper thread waits on its mailbox's signalling socket. Once the operating system
+        /// has closed that socket, the wait returns at once every time and the thread spins. The
+        /// I/O threads wait on a completion port, not on a signalling socket, and are left as they
+        /// are, as are the sockets still open on the context.
+        /// </remarks>
+        public void Abandon()
+        {
+            lock (m_slotSync)
+            {
+                m_reaper?.Abandon();
+            }
+        }
+
         public int IOThreadCount
         {
             get => m_ioThreadCount;

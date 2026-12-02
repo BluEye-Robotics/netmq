@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Diagnostics;
+using System.Reflection;
 using System.Threading;
 using NetMQ.Sockets;
 using Xunit;
@@ -122,9 +123,37 @@ namespace NetMQ.Tests
             }
             finally
             {
+                // The abandoned context cannot be terminated any more: its reaper, which
+                // would have to answer, has been stopped.
                 stranded.Dispose();
-                abandoned.Terminate(block: false);
             }
+        }
+
+        [Fact]
+        public void AbandonContextStopsTheReaperThread()
+        {
+            // Opening a socket is what starts a context's threads.
+            using (new DealerSocket())
+            {
+            }
+
+            var abandoned = NetMQConfig.Context;
+            var reaper = typeof(NetMQ.Core.Ctx)
+                .GetField("m_reaper", BindingFlags.NonPublic | BindingFlags.Instance)!
+                .GetValue(abandoned)!;
+            var poller = reaper.GetType()
+                .GetField("m_poller", BindingFlags.NonPublic | BindingFlags.Instance)!
+                .GetValue(reaper)!;
+            var stopped = poller.GetType().GetField("m_stopped", BindingFlags.NonPublic | BindingFlags.Instance)!;
+            Assert.False((bool)stopped.GetValue(poller)!);
+
+            NetMQConfig.AbandonContext();
+
+            // Left running, the thread would spin once its signalling socket has been closed
+            // under it, for as long as the process lives.
+            Assert.True(
+                SpinWait.SpinUntil(() => (bool)stopped.GetValue(poller)!, TimeSpan.FromSeconds(5)),
+                "The reaper thread of an abandoned context did not stop");
         }
     }
 }

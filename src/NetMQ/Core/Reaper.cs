@@ -115,6 +115,19 @@ namespace NetMQ.Core
         }
 
         /// <summary>
+        /// Stop the reaper's thread without sending it a command, for a context that is left behind.
+        /// </summary>
+        /// <remarks>
+        /// A command would have to reach the thread over its mailbox's signalling socket, which is
+        /// what has failed when a context is abandoned. The thread sees the request the next time
+        /// it comes round its loop, which is at most the loop's select timeout away.
+        /// </remarks>
+        public void Abandon()
+        {
+            m_poller.Stop();
+        }
+
+        /// <summary>
         /// Handle input-ready events, by receiving and processing any commands
         /// that are waiting in the mailbox.
         /// </summary>
