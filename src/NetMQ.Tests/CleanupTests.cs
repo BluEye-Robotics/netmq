@@ -82,5 +82,49 @@ namespace NetMQ.Tests
             Assert.True(thread.Join(TimeSpan.FromSeconds(10)),
                 "Cleanup(block: false) did not complete within 10 seconds");
         }
+
+        [Fact]
+        public void AbandonContextStartsNewSocketsOnAFreshContext()
+        {
+            // Stands in for a socket that can no longer be closed, such as one whose
+            // signalling socket the operating system closed while the app was suspended.
+            var stranded = new ResponseSocket();
+            var strandedPort = stranded.BindRandomPort("tcp://127.0.0.1");
+            var abandoned = NetMQConfig.Context;
+
+            NetMQConfig.AbandonContext();
+
+            try
+            {
+                Assert.NotSame(abandoned, NetMQConfig.Context);
+
+                using (var rep = new ResponseSocket())
+                using (var req = new RequestSocket())
+                {
+                    var port = rep.BindRandomPort("tcp://127.0.0.1");
+                    req.Connect($"tcp://127.0.0.1:{port}");
+
+                    req.SendFrame("fresh");
+                    Assert.True(rep.TryReceiveFrameString(TimeSpan.FromSeconds(5), out var received));
+                    Assert.Equal("fresh", received);
+                }
+
+                // The abandoned context was not terminated, so what still runs on it keeps
+                // working instead of failing with a TerminatingException.
+                using (var req = new RequestSocket())
+                {
+                    req.Connect($"tcp://127.0.0.1:{strandedPort}");
+
+                    req.SendFrame("stranded");
+                    Assert.True(stranded.TryReceiveFrameString(TimeSpan.FromSeconds(5), out var received));
+                    Assert.Equal("stranded", received);
+                }
+            }
+            finally
+            {
+                stranded.Dispose();
+                abandoned.Terminate(block: false);
+            }
+        }
     }
 }
