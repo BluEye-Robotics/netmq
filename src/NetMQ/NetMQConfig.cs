@@ -62,6 +62,34 @@ namespace NetMQ
         }
 
         /// <summary>
+        /// Forget the current context without terminating it, so that the next socket is created in a new one.
+        /// </summary>
+        /// <remarks>
+        /// For a context whose internal signalling sockets the operating system has closed under it, as iOS does
+        /// to the sockets of a suspended app. <see cref="Cleanup"/> cannot be used on such a context: it signals
+        /// every socket and then waits for the reaper thread to answer, which throws a
+        /// <see cref="System.Net.Sockets.SocketException"/> on the first dead signalling socket or waits forever,
+        /// and it fails a <see cref="NetMQPoller"/> still running on the context with an unhandled
+        /// <see cref="TerminatingException"/>.
+        /// <para />
+        /// The abandoned context keeps its I/O threads and the sockets still open on it until the process exits,
+        /// so this is a last resort and not a substitute for <see cref="Cleanup"/>. Its reaper thread is stopped,
+        /// since it would otherwise spin on its dead signalling socket; a socket closed on the abandoned context
+        /// afterwards is therefore never reaped.
+        /// </remarks>
+        public static void AbandonContext()
+        {
+            Ctx? ctx;
+            lock (s_sync)
+            {
+                ctx = s_ctx;
+                s_ctx = null;
+            }
+
+            ctx?.Abandon();
+        }
+
+        /// <summary>
         /// Get or set the default linger period for the all sockets,
         /// which determines how long pending messages which have yet to be sent to a peer
         /// shall linger in memory after a socket is closed.
